@@ -67,6 +67,8 @@ This is an example of a small problem that becomes easier to reason about when t
 
 It does not authenticate blockchain data or independently prove finality.
 
+The same finalized pin lets someone reproduce the decision read at that block. That is one concrete way to support transparent deliberation under the proposed [RhoGov Council charter](https://github.com/rhovision-org/rhogov/issues/132).
+
 ## Example 2 — recovering a transaction
 
 The [Quantum OS example](../examples/quantum-os.json) starts with a prepared local transaction leg and an unknown remote status.
@@ -88,6 +90,18 @@ The maximum modeled decision horizon is two actions. Reaching a decision or expl
 The model assumes an authoritative status provider. The optional JavaScript adapter returns a recommendation with `settled: false`; it never sends a transaction.
 
 The source of this example is a pinned historical recovery table, not a claim that the current Quantum OS has a live vulnerability. See [the source evidence](../evidence/SOURCE.md).
+
+### Authority and information in recovery
+
+The [Quantum OS charter proposal](https://github.com/rhovision-org/quantum-os/issues/366) and its [RhoGov counterpart](https://github.com/rhovision-org/rhogov/issues/132) call for explicit, scoped and revocable consent. In Weave's native venue recovery test, the clerk's capability permits recovery, while the manager's capability returns `DEFER`. This is a concrete boundary to preserve as an executable check. QLF C39 formalizes delegation choices in its own model with `scoped_delegation_dominates` and `revocable_delegation_never_worse_than_self`. [Native regression](../tools/demo_recovery.py) · [QLF C39](https://github.com/rhovision-org/quantum-logical-framework/blob/71d38a87a3ffa881eccc56f17c17d8d79d7f4c15/Social_Principles.md#voluntary-collective-intelligence-c39) · [Lean source](https://github.com/rhovision-org/quantum-logical-framework/blob/71d38a87a3ffa881eccc56f17c17d8d79d7f4c15/lean/QLF_SocialPrinciples.lean#L351-L365)
+
+Removing the venue observations leaves cases requiring different actions indistinguishable, and the same regression expects `NO_POLICY`. QLF C18 gives related formal context: `closure_conditioning_minimizes_kl` characterizes conditioning on the compatible set for a suitable prior, and `query_answer_iff_closure` characterizes answers by the ledger that closes the query. These results concern evidence in the closure model. Weave's own certificate checks whether a finite policy exists for the supplied transitions and observations. [QLF C18](https://github.com/rhovision-org/quantum-logical-framework/blob/71d38a87a3ffa881eccc56f17c17d8d79d7f4c15/Principles.md) · [Lean source](https://github.com/rhovision-org/quantum-logical-framework/blob/71d38a87a3ffa881eccc56f17c17d8d79d7f4c15/lean/QLF_ClosureInference.lean#L185-L259)
+
+### Council vote, exit and fork
+
+Run the [council consent model](../examples/rhogov-council-consent.json) with `python3 -m rhoweave examples/rhogov-council-consent.json`. It models one pending vote record under the proposed RhoGov charter. At recovery time the member may still consent or may have left. The policy refreshes consent and permits recording only with an atomic recheck. If withdrawal happens before the refresh or between the refresh and the write, recovery can preserve existing, authorized dissent as a fork without committing a vote on the member's behalf.
+
+The model explicitly includes the unsafe outcome of recovering from cached consent. Tests verify the certificate and replay both withdrawal timings and the valid-vote path. The required atomic check and permission to preserve the dissent are assumptions of this model. Integration with a deployed Council would need evidence for those assumptions. [Policy tests](../tests/test_engine.py)
 
 ## Example 3 — when there is no safe answer
 

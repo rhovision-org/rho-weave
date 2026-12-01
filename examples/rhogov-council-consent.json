@@ -1,0 +1,24 @@
+{
+  "name": "Council recovery with revocable consent and a dissent fork",
+  "states": {
+    "active": {"observation": "recovery-pending", "safe": true, "goal": false},
+    "exited": {"observation": "recovery-pending", "safe": true, "goal": false},
+    "vote-confirmed": {"observation": "consent-observed", "safe": true, "goal": false},
+    "exit-confirmed": {"observation": "withdrawal-observed", "safe": true, "goal": false},
+    "recorded": {"observation": "voluntary-vote-recorded", "safe": true, "goal": true},
+    "forked": {"observation": "dissent-forked", "safe": true, "goal": true},
+    "bound-after-exit": {"observation": "bound-after-exit", "safe": false, "goal": false}
+  },
+  "initial": ["active", "exited"],
+  "transitions": [
+    ["active", "refresh-consent", "vote-confirmed"],
+    ["exited", "refresh-consent", "exit-confirmed"],
+    ["active", "recover-from-cache", "recorded"],
+    ["exited", "recover-from-cache", "bound-after-exit"],
+    ["vote-confirmed", "recover-from-cache", "recorded"],
+    ["vote-confirmed", "recover-from-cache", "bound-after-exit"],
+    ["vote-confirmed", "record-if-still-consenting", "recorded"],
+    ["vote-confirmed", "record-if-still-consenting", "exit-confirmed"],
+    ["exit-confirmed", "fork-dissent", "forked"]
+  ]
+}
