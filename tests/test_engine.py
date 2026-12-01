@@ -10,6 +10,27 @@ class Tests(unittest.TestCase):
         m=model('quantum-os'); c=synthesize(m); s=Session(m,c,'unknown'); self.assertEqual(s.allowed(),['refresh']); s.step('refresh','committed'); self.assertEqual(s.allowed(),['commit-local']); s.step('commit-local','decision'); self.assertTrue(s.done)
     def test_timeout(self):
         m=model('quantum-os'); s=Session(m,synthesize(m),'unknown'); s.step('refresh','retry-exhausted'); s.step('defer','deferred'); self.assertTrue(s.done)
+    def test_council_consent_recovery_and_exit(self):
+        council = model("rhogov-council-consent")
+        certificate = synthesize(council)
+        self.assertEqual(certificate["status"], "WIN")
+        verify(council, certificate)
+        for observations in (
+            ("withdrawal-observed", "dissent-forked"),
+            ("consent-observed", "withdrawal-observed", "dissent-forked"),
+            ("consent-observed", "voluntary-vote-recorded"),
+        ):
+            with self.subTest(observations=observations):
+                session = Session(council, certificate, "recovery-pending")
+                actions = ["refresh-consent"]
+                if observations[0] == "consent-observed":
+                    actions.append("record-if-still-consenting")
+                if observations[-1] == "dissent-forked":
+                    actions.append("fork-dissent")
+                for action, observation in zip(actions, observations):
+                    self.assertEqual(session.allowed(), [action])
+                    session.step(action, observation)
+                self.assertTrue(session.done)
     def test_partition(self):
         m=model('partition'); c=synthesize(m); self.assertEqual(c['status'],'NO_POLICY'); verify(m,c)
     def test_denied(self):
@@ -37,7 +58,7 @@ class Tests(unittest.TestCase):
                 ref.update(new)
             c=synthesize(m); verify(m,c); self.assertEqual({tuple(n['belief']):n['rank'] for n in c['nodes'] if n['rank'] is not None},ref)
     def test_all_policy_paths_terminate(self):
-        for name in ('rhogov','quantum-os'):
+        for name in ('rhogov','quantum-os','rhogov-council-consent'):
             m=model(name); c=synthesize(m); entries=verify(m,c)
             for b,n in entries.items():
                 for a in n['actions']:
