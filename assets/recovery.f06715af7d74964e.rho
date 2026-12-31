@@ -1,0 +1,44 @@
+// Rho Weave recovery controller; model sha256 807b3c9297668268aa966c09de34ce488a515714756015df850297e1511789dc
+contract recover(viewcap, writecap, ret) = {
+  new initial, nextstep, sendop in {
+    contract nextstep(@node, @sid, @revision) = {
+      match (node, sid) {
+          (0, 0) => { sendop!("reserve_all_a", 5, 5, revision) }
+          (1, 1) => { sendop!("reserve_all_a", 5, 5, revision) }
+          (2, 2) => { sendop!("reserve_a", 4, 4, revision) }
+          (3, 3) => { sendop!("issue_a", 4, 4, revision) }
+          (4, 4) => { sendop!("issue_a", 6, 6, revision) }
+          (5, 5) => { sendop!("issue_a", 7, 7, revision) }
+          (7, 7) => { sendop!("issue_a", 8, 8, revision) }
+          (6, 6) => { sendop!("reserve_a", 8, 8, revision) }
+          (8, 8) => { sendop!("issue_a", 9, 9, revision) }
+          (9, _) => { ret!(("DONE", sid, revision)) }
+        _ => { ret!(("DEFER", sid, revision)) }
+      }
+    } |
+    contract sendop(@op, @target, @successor, @expected) = {
+      new ack in {
+        writecap!(op, expected, *ack) |
+        for (@(status, sid, revision, plan) <- ack) {
+          match (status == "OK", sid == target, revision == expected + 1) {
+            (true, true, true) => { nextstep!(successor, sid, revision) }
+            _ => { ret!(("DEFER", sid, revision)) }
+          }
+        }
+      }
+    } |
+    viewcap!(*initial) |
+    for (@(status, sid, revision, plan) <- initial) {
+      match (status, sid) {
+        ("READ", 0) => { nextstep!(0, sid, revision) }
+        ("READ", 1) => { nextstep!(1, sid, revision) }
+        ("READ", 2) => { nextstep!(2, sid, revision) }
+        ("READ", 3) => { nextstep!(3, sid, revision) }
+        ("READ", 4) => { nextstep!(4, sid, revision) }
+        ("READ", 5) => { nextstep!(5, sid, revision) }
+        ("READ", 7) => { nextstep!(7, sid, revision) }
+        _ => { ret!(("DEFER", sid, revision)) }
+      }
+    }
+  }
+}

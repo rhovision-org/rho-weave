@@ -1,0 +1,1 @@
+{"avoid":[],"goal":{"issued_a":3},"initial":[{"issued_a":0},{"issued_a":1}],"name":"finish_issuing_seats","observe":["held_a","issued_a"],"operations":["reserve_a","reserve_all_a","issue_a"],"role":"clerk"}

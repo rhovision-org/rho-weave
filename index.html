@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Rho Weave compiles checked finite recovery policies from reviewed actor manifests. Explore the missing-reply decision.">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#fbfaf6">
+  <title>Rho Weave — Resume from evidence</title>
+  <link rel="stylesheet" href="assets/style.bb5af432c3844146.css">
+</head>
+<body>
+  <a class="skip" href="#lab">Skip to the demonstration</a>
+  <header class="shell top">
+    <a class="wordmark" href="#top" aria-label="Rho Weave home"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path d="M4 7h7c4 0 5 3 5 5v8c0 3 2 5 5 5h7M4 25h7c4 0 5-3 5-5v-8c0-3 2-5 5-5h7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><circle cx="4" cy="7" r="2"/><circle cx="28" cy="25" r="2"/></svg><span>Rho Weave</span></a>
+    <nav aria-label="Main navigation">
+      <a href="#lab">Demonstration</a>
+      <a href="#how">How it works</a>
+      <a href="https://github.com/rhovision-org/rho-weave">Source ↗</a>
+    </nav>
+  </header>
+  <main id="top" class="shell">
+    <section class="hero">
+      <p class="eyebrow"><span></span> Checked recovery · Bounded models</p>
+      <h1>Resume from<br><em>evidence.</em></h1>
+      <div class="hero-copy">
+        <p>The ticket was issued, but the reply never arrived. Instead of repeating an action blindly, Rho Weave uses the observable state to decide what can safely happen next.</p>
+        <a class="primary" href="#lab">Try the recovery <span aria-hidden="true">↓</span></a>
+        <p class="small">Created by <a href="https://github.com/aixaria0">AixAria</a> · Apache-2.0</p>
+      </div>
+      <div class="hero-glyph" aria-hidden="true"><svg viewBox="0 0 320 170"><path d="M14 88h80Q145 88 145 38h110" stroke="#b86046" stroke-width="2.5" fill="none" stroke-dasharray="5 8"/><path d="M14 88h80Q145 88 145 138h110" stroke="#244ecb" stroke-width="3" fill="none"/><circle cx="14" cy="88" r="7" fill="#18352c"/><circle cx="145" cy="138" r="7" fill="#244ecb"/><circle cx="255" cy="138" r="8" fill="#244ecb"/><path d="M248 31l14 14m0-14-14 14" stroke="#b86046" stroke-width="3" stroke-linecap="round"/><text x="165" y="26">Lost reply</text><text x="159" y="160">Checked path</text></svg></div>
+    </section>
+    <section class="lab" id="lab" aria-labelledby="lab-title">
+      <div class="section-heading"><div><p class="eyebrow">01 / Interactive model</p><h2 id="lab-title">Three tickets. One decision.</h2></div><span class="stamp">Offline · No transaction</span></div>
+      <p class="section-intro">Explore the actual policy generated from a pinned Forge reservation manifest. The browser replays verified finite decisions; it does not contact a Rholo node or issue tickets.</p>
+      <div class="choices" id="cases" aria-label="Select a scenario">
+        <button type="button" data-case="lost" aria-pressed="true">Reply lost</button>
+        <button type="button" data-case="cold" aria-pressed="false">Cold start</button>
+        <button type="button" data-case="blind" aria-pressed="false">No observations</button>
+        <button type="button" data-case="denied" aria-pressed="false">Wrong capability</button>
+      </div>
+      <div class="workbench">
+        <div class="stage">
+          <div class="stage-head"><div><span class="label">Observable actor</span><h3 id="case-title">Reply lost after ticket one</h3></div><span id="rank" class="rank">Loading…</span></div>
+          <p id="scenario-copy" class="scenario">The first issuance has committed; the missing reply must not cause it to happen twice.</p>
+          <div id="tickets" class="tickets" aria-label="Modeled ticket states"></div>
+          <div class="trace" id="trace"><p>Loading the generated policy…</p></div>
+          <div class="stage-controls"><button type="button" class="primary" id="step" disabled>Next checked action <span aria-hidden="true">→</span></button><button type="button" class="secondary" id="play" disabled>Play trace</button><button type="button" class="text-button" id="reset" disabled>Reset</button></div>
+        </div>
+        <aside class="inspector" aria-label="Policy verification">
+          <span class="label">Verifier ledger</span>
+          <div class="verdict" id="verdict" role="status" aria-live="polite">Checking artifact…</div>
+          <p id="explanation">The evidence file binds the finite model and exported decisions to their digest.</p>
+          <dl><div><dt>Concrete states</dt><dd id="states">—</dd></div><div><dt>Transitions</dt><dd id="edges">—</dd></div><div><dt>Reachable beliefs</dt><dd id="beliefs">—</dd></div></dl>
+          <div class="boundary-note"><strong>Boundary</strong><br>No live node, external action, or production recovery guarantee. A recorded native run is linked separately.</div>
+        </aside>
+      </div>
+    </section>
+    <section class="how" id="how">
+      <div class="section-heading"><div><p class="eyebrow">02 / The architecture</p><h2>When is an action allowed?</h2></div></div>
+      <div class="process">
+        <article><span>01</span><h3>Read the rules.</h3><p>Forge supplies the enumerated actor table; Foundry can supply an enumerated machine. The goal, observations and allowed actions are explicit.</p></article>
+        <article><span>02</span><h3>Check every possibility.</h3><p>States consistent with the current observation form a belief. Only actions that work across that belief can be admitted. Every modeled outcome must decrease the rank.</p></article>
+        <article><span>03</span><h3>Return a decision.</h3><p>A checked winning policy can emit a recovery controller. If there is no policy, no controller is emitted. An exhausted search is UNKNOWN, not NO_POLICY.</p></article>
+      </div>
+    </section>
+    <section class="evidence" id="evidence">
+      <div><p class="eyebrow">03 / Reproduction</p><h2>Inspect the source behind the story.</h2><p>The artifacts below come from the same offline compiler run used to generate the interactive policy. The recorded native Rholo run uses a standalone exploration checkpoint; it is not a production-network run.</p><a class="plain" href="https://github.com/rhovision-org/rho-weave/actions/runs/45809327924">Recorded native run ↗</a></div>
+      <div class="artifacts" id="artifacts"><p>Loading content-addressed artifacts…</p></div>
+      <p class="scope" id="source-pin">The machine, objective, canonical model and exported policy are independently inspectable.</p>
+    </section>
+  </main>
+  <footer class="shell footer"><span>Rho Weave · Created by AixAria</span><span><a href="https://github.com/rhovision-org/rho-forge">Forge</a> · <a href="https://github.com/rhovision-org/rho-foundry">Foundry</a> · <a href="https://github.com/rhovision-org/rho-observer">Observer</a> · <a href="https://github.com/rhovision-org/rho-weave/blob/main/LICENSE">License</a></span></footer>
+  <noscript><p class="shell">This site's finite replay needs JavaScript. Read the <a href="https://github.com/rhovision-org/rho-weave/blob/main/docs/RECOVERY.md">recovery walkthrough</a> to reproduce it offline.</p></noscript>
+  <script type="module" src="assets/app.047cd0304a52b300.mjs"></script>
+</body>
+</html>
