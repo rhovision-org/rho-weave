@@ -9,7 +9,7 @@ import re
 import sys
 from tempfile import TemporaryDirectory
 
-from .__main__ import MAX_ARTIFACT, atomic_json, load, parse_json
+from .__main__ import MAX_ARTIFACT, atomic_json, read_limited_bytes, parse_json
 from .engine import MAX_STATES, LimitError, Model, ModelError, prepare_policy
 
 FORGE = "rho-forge/v1"
@@ -45,7 +45,9 @@ def _counts(marking, resources):
 
 
 def _forge_rows(table, role, count):
-    actions = table["actions"][role]
+    all_actions = table.get("actions")
+    _need(type(all_actions) is dict and role in all_actions, "missing selected Forge role action table")
+    actions = all_actions[role]
     _need(type(actions) is dict and set(actions) == {str(i) for i in range(count)},
           "incomplete Forge action table")
     for source, row in actions.items():
@@ -64,27 +66,33 @@ def _forge_rows(table, role, count):
 def _artifact(artifact, lane, role):
     _need(type(artifact) is dict, "machine artifact must be an object")
     kind = artifact.get("schema")
-    roles = _names(artifact["roles"], "machine roles")
+    roles = _names(artifact.get("roles"), "machine roles")
     _need(role in roles, "objective requires an undeclared role")
     if kind in (FORGE, PARTITIONED):
         if kind == PARTITIONED:
-            _need(_identifier(lane) and lane in artifact["lanes"], "select a valid Forge lane with --lane")
+            _need(type(artifact.get("lanes")) is dict and _identifier(lane) and lane in artifact["lanes"], "select a valid Forge lane with --lane")
             table = artifact["lanes"][lane]
+            _need(type(table) is dict, "invalid Forge lane table")
         else:
             _need(lane is None, "--lane requires a partitioned Forge artifact")
             table = artifact
-        resources = _names(table["places"], "places")
-        markings = table["markings"]
+        resources = _names(table.get("places"), "places")
+        markings = table.get("markings")
         _need(type(markings) is list, "invalid Forge markings")
         rows = _forge_rows(table, role, len(markings))
     elif type(kind) is int and kind == 1:
         _need(lane is None, "--lane requires a partitioned Forge artifact")
-        resources = _names(artifact["resources"], "resources")
-        states = artifact["states"]
+        resources = _names(artifact.get("resources"), "resources")
+        states = artifact.get("states")
         _need(type(states) is list and all(type(v) is list and len(v) == len(resources) for v in states),
               "invalid Foundry state vectors")
         markings = [dict(zip(resources, v)) for v in states]
-        rows = ((r["state"], r["operation"], r["target"]) for r in artifact["rules"] if r["role"] == role)
+        rules = artifact.get("rules")
+        _need(type(rules) is list and all(type(r) is dict and
+              {"role", "state", "operation", "target"} <= set(r) and
+              type(r["role"]) is str and r["role"] in roles for r in rules),
+              "malformed Foundry rule table")
+        rows = ((r["state"], r["operation"], r["target"]) for r in rules if r["role"] == role)
     else:
         raise ModelError("expected an enumerated Forge or Foundry machine")
     _need(resources and markings, "empty machine table")
@@ -230,12 +238,10 @@ def main(argv=None):
     try:
         if args.out.exists():
             raise ModelError("output directory already exists")
-        with args.machine.open("rb") as stream:
-            machine_bytes = stream.read(MAX_ARTIFACT + 1)
-        if len(machine_bytes) > MAX_ARTIFACT:
-            raise LimitError("machine artifact byte budget exceeded")
+        machine_bytes = read_limited_bytes(args.machine, MAX_ARTIFACT)
+        objective_bytes = read_limited_bytes(args.objective)
         artifact = parse_json(machine_bytes)
-        objective = load(args.objective)
+        objective = parse_json(objective_bytes)
         model, cert, table, source = compile_recovery(artifact, objective, args.lane)
         with TemporaryDirectory(prefix=".weave-machine-", dir=args.out.parent) as staging:
             target = Path(staging) / "bundle"
@@ -245,12 +251,19 @@ def main(argv=None):
             if table is not None:
                 atomic_json(target / "policy.json", table)
                 (target / "recovery.rho").write_text(source, encoding="utf-8", newline="\n")
+            def file_hash(name):
+                return hashlib.sha256((target / name).read_bytes()).hexdigest()
             atomic_json(target / "binding.json", {
+                "schema": "rho-weave/recovery-bundle/v1",
                 "machine_sha256": hashlib.sha256(machine_bytes).hexdigest(),
+                "objective_sha256": hashlib.sha256(objective_bytes).hexdigest(),
                 "model_sha256": cert["model_sha256"],
+                "model_file_sha256": file_hash("model.json"),
+                "certificate_sha256": file_hash("certificate.json"),
+                "policy_sha256": file_hash("policy.json") if table is not None else None,
                 "role": objective["role"],
                 "lane": args.lane,
-                "controller_sha256": hashlib.sha256(source.encode()).hexdigest() if source else None,
+                "controller_sha256": file_hash("recovery.rho") if source is not None else None,
             })
             target.rename(args.out)
         print(json.dumps({"status": cert["status"], "output": str(args.out)}))

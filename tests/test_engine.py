@@ -1,6 +1,8 @@
 import copy,json,random,unittest
+from itertools import product
+from unittest.mock import patch
 from pathlib import Path
-from rhoweave.engine import Model,ModelError,LimitError,Session,graph,synthesize,verify
+from rhoweave.engine import Model,ModelError,LimitError,Session,graph,synthesize,verify,export_policy
 BASE=Path(__file__).resolve().parents[1]/'examples'
 def model(n): return Model.parse(json.loads((BASE/(n+'.json')).read_text()))
 class Tests(unittest.TestCase):
@@ -68,5 +70,83 @@ class Tests(unittest.TestCase):
     def test_model_input_is_copied(self):
         raw=json.loads((BASE/'rhogov.json').read_text()); m=Model.parse(raw); raw['states'].clear(); self.assertEqual(synthesize(m)['status'],'WIN')
     def test_session_copies_certificate_and_model(self):
-        m=model('rhogov'); c=synthesize(m); s=Session(m,c,'start'); c['nodes'].clear(); m.states.clear(); self.assertEqual(s.allowed(),['pin-finalized']); s.step('pin-finalized','pinned'); self.assertEqual(s.allowed(),['read-at-pin'])
+        m=model('rhogov'); c=synthesize(m); s=Session(m,c,'start'); c['nodes'].clear(); self.assertEqual(s.allowed(),['pin-finalized']); s.step('pin-finalized','pinned'); self.assertEqual(s.allowed(),['read-at-pin'])
+    def test_model_digest_cannot_be_reused_after_nested_edits(self):
+        raw={'name':'binding','states':{
+            's':{'observation':'start','safe':True,'goal':False},
+            'g':{'observation':'done','safe':True,'goal':True}},
+            'initial':['s'],'transitions':[['s','go','g']]}
+        m=Model.parse(raw); cert=synthesize(m); original=export_policy(m,cert)
+        # Before freezing the nested graph, changing only this label passed
+        # certificate verification and changed exported policy with the old hash.
+        with self.assertRaises(TypeError): m.states['s']['observation']='mutated'
+        with self.assertRaises(TypeError): m.edges['s']['go']=('s',)
+        with self.assertRaises(TypeError): m.states['s']={}
+        self.assertEqual(export_policy(m,cert),original)
+        raw['states']['s']['observation']='mutated'
+        changed=Model.parse(raw)
+        self.assertNotEqual(m.digest,changed.digest)
+        with self.assertRaises(ModelError):verify(changed,cert)
+    def test_concrete_expansion_budget_counts_collapsed_observations(self):
+        # Four concrete destination visits collapse to one observation arc.
+        raw={'name':'work','states':{
+            's0':{'observation':'s','safe':True,'goal':False},
+            's1':{'observation':'s','safe':True,'goal':False},
+            'g0':{'observation':'g','safe':True,'goal':True},
+            'g1':{'observation':'g','safe':True,'goal':True}},
+            'initial':['s0','s1'],'transitions':[[s,'go',g] for s in ('s0','s1') for g in ('g0','g1')]}
+        m=Model.parse(raw)
+        with patch('rhoweave.engine.MAX_EXPANSIONS',3):
+            with self.assertRaisesRegex(LimitError,'concrete transition'):synthesize(m)
+        with patch('rhoweave.engine.MAX_EXPANSIONS',4):
+            self.assertEqual(synthesize(m)['status'],'WIN')
+    def test_invalid_python_belief_limit(self):
+        for limit in (True,0,10001):
+            with self.subTest(limit=limit),self.assertRaises(ModelError):graph(model('rhogov'),limit)
+    def test_exhaustive_three_state_against_independent_bellman_oracle(self):
+        # Two nonterminal states, two actions; every subset of 3 targets per
+        # source/action (8^4 = 4,096 transition relations), under both fully
+        # observed and indistinguishable initial states. Oracle explores raw
+        # relation independently; no Model.outcomes or solver graph reused.
+        concrete=('s0','s1','g')
+        actions=('a','b')
+        subsets=[tuple(s for i,s in enumerate(concrete) if mask & (1<<i)) for mask in range(8)]
+        cases=0
+        for choices in product(subsets, repeat=4):
+            relation=dict(zip(product(concrete[:2],actions),choices))
+            transitions=[[s,a,d] for (s,a),ds in relation.items() for d in ds]
+            for hidden in (False,True):
+                obs={'s0':'s','s1':'s' if hidden else 't','g':'g'}
+                def partition(values):
+                    groups={}
+                    for value in set(values): groups.setdefault(obs[value],set()).add(value)
+                    return [tuple(sorted(group)) for group in groups.values()]
+                roots=partition(concrete[:2]); pending=list(roots); graph_ref={}
+                while pending:
+                    b=pending.pop()
+                    if b in graph_ref: continue
+                    graph_ref[b]={}
+                    if b==('g',):continue
+                    for action in actions:
+                        buckets=[relation.get((state,action),()) for state in b]
+                        if not all(buckets): continue
+                        outcomes=partition(x for bucket in buckets for x in bucket)
+                        graph_ref[b][action]=outcomes;pending.extend(outcomes)
+                rank={b:0 for b in graph_ref if b==('g',)}
+                while True:
+                    additions={}
+                    for b,opts in graph_ref.items():
+                        winning=[1+max(rank[d] for d in ds) for ds in opts.values() if all(d in rank for d in ds)]
+                        if b not in rank and winning:additions[b]=min(winning)
+                    if not additions:break
+                    rank.update(additions)
+                raw={'name':'exhaustive','states':{x:{'observation':obs[x],'safe':True,'goal':x=='g'} for x in concrete},
+                     'initial':['s0','s1'],'transitions':transitions}
+                m=Model.parse(raw);cert=synthesize(m);verify(m,cert)
+                actual={tuple(n['belief']):(n['rank'],n['actions']) for n in cert['nodes']}
+                expected={b:(rank.get(b),sorted(a for a,ds in opts.items() if b in rank and all(d in rank and rank[d]<rank[b] for d in ds))) for b,opts in graph_ref.items()}
+                self.assertEqual(actual,expected)
+                self.assertEqual(cert['status'],'WIN' if all(b in rank for b in roots) else 'NO_POLICY')
+                cases+=1
+        self.assertEqual(cases,8192)
 if __name__=='__main__': unittest.main()

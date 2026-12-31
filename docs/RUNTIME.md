@@ -17,3 +17,5 @@ The harness starts its own standalone devnet in a temporary directory, generates
 ## Interpretation
 
 50/50 sampled concrete observations belonged to the predicted sets across 10 fixtures. Competing receives and competing joins exhibited only one of their two predicted outcomes on this runtime; the result is one-sided observational consistency, not exhaustive scheduler coverage. The tested fixtures are closed, finite, recursion-free programs, not arbitrary Rholang programs or distributed transactions. The evidence does not establish formal equivalence, production safety, or third-party replication.
+
+The checked-in native fragment report preserves the compiler and engine identities of its original run. The offline test compares the retained observations with current compiler predictions without rewriting that history or claiming a fresh native fragment run.

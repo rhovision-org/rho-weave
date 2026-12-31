@@ -19,5 +19,23 @@ if(globalThis.crypto?.subtle){
   const checked=await PolicySession.fromVerifiedBytes(bytes,'unknown',table.model_sha256,digest);
   assert.deepEqual(checked.allowed(),['refresh']);
   await assert.rejects(PolicySession.fromVerifiedBytes(bytes,'unknown',table.model_sha256,'0'.repeat(64)));
-  console.log('Artifact digest checks passed');
+  // Mutation after the asynchronous digest begins must not replace the bytes
+  // parsed under the expected digest. ArrayBuffer views used to alias storage.
+  const old=JSON.stringify({format:1,model_sha256:table.model_sha256,initial:{old:"0"},nodes:{"0":{rank:0,actions:{}}}});
+  const changed=old.replace('"old"','"new"');
+  const original=new TextEncoder().encode(old);
+  const changedBytes=new TextEncoder().encode(changed);
+  assert.equal(original.byteLength,changedBytes.byteLength);
+  const oldHash=createHash('sha256').update(original).digest('hex');
+  const buffer=original.slice().buffer;
+  const originalSession=PolicySession.fromVerifiedBytes(buffer,'old',table.model_sha256,oldHash);
+  new Uint8Array(buffer).set(changedBytes);
+  assert.equal((await originalSession).done,true);
+  const other=original.slice().buffer;
+  const changedSession=PolicySession.fromVerifiedBytes(other,'new',table.model_sha256,oldHash);
+  new Uint8Array(other).set(changedBytes);
+  await assert.rejects(changedSession,/initial observation mismatch/);
+  await assert.rejects(PolicySession.fromVerifiedBytes([...original],'old',table.model_sha256,oldHash),/invalid policy bytes/);
+  await assert.rejects(PolicySession.fromVerifiedBytes('not bytes','old',table.model_sha256,oldHash),/invalid policy bytes/);
+  console.log('Artifact digest and immutable byte-snapshot checks passed');
 }

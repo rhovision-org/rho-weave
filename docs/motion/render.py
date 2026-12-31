@@ -9,7 +9,7 @@ from subprocess import check_output
 from PIL import Image, ImageColor, ImageDraw, ImageFont
 
 
-WIDTH, HEIGHT, SCALE, FPS = 768, 432, 2, 12
+WIDTH, HEIGHT, SCALE, FPS = 768, 432, 2, 8
 
 
 def mix(start, end, amount):
@@ -92,24 +92,24 @@ def export(frame, length, stills):
     storyboard = Image.new("RGB", (WIDTH, len(panels) * HEIGHT + (len(panels)-1)*6), "#24242d")
     for index, panel in enumerate(panels):
         storyboard.paste(panel, (0, index * (HEIGHT + 6)))
-    storyboard.save(args.out / "overview.png", optimize=True)
+    storyboard.quantize(colors=24, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).save(args.out / "overview.png", optimize=True)
 
     # Keep a stable palette across frames so text and stationary areas do not shimmer.
-    palette = storyboard.quantize(colors=112, method=Image.Quantize.MEDIANCUT)
+    palette = storyboard.quantize(colors=64, method=Image.Quantize.MEDIANCUT)
     frames = [frame(i / FPS).quantize(palette=palette, dither=Image.Dither.NONE)
               for i in range(round(length * FPS))]
     frames[0].save(args.out / "overview.gif", save_all=True, append_images=frames[1:],
                    duration=round(1000/FPS), loop=0, disposal=1, optimize=True)
 
 
-PAPER = "#f7eade"
-EDGE = "#caad9b"
-INK = "#392742"
-QUIET = "#705167"
-ISSUED = "#533051"
-BRASS = "#996648"
-GREEN = "#336f61"
-CREAM = "#fff8f0"
+PAPER = "#fbfaf6"
+EDGE = "#c0c9bf"
+INK = "#17352d"
+QUIET = "#53635d"
+ISSUED = "#244ecb"
+BRASS = "#b86046"
+GREEN = "#216957"
+CREAM = "#ffffff"
 HEADING = "Noto Serif Display:style=Bold"
 BODY = "Liberation Sans"
 BOLD = "Liberation Sans:style=Bold"
@@ -138,6 +138,17 @@ def stamp(c, number, t):
 
 def frame(t):
     c = Canvas(PAPER)
+    if t >= 9.3:
+        c.txt("Rho Weave", 35, 24, 22, QUIET, BOLD)
+        c.txt("Two distinct reasons to stop", 32, 54, 42, INK, HEADING)
+        c.rule([(35, 112), (733, 112)], EDGE)
+        for y, title, text, detail in [(137, "NO_POLICY", "Missing observations", "Checked finite model; no controller"), (263, "DEFER", "Wrong capability", "Recorded native Rholo response")]:
+            c.rect((35,y,733,y+105), fill=CREAM, outline=EDGE, radius=12)
+            c.txt(title, 50,y+15,31,INK,BOLD)
+            c.txt(text, 275,y+14,28,INK,HEADING)
+            c.txt(detail, 275,y+59,21,QUIET,BODY)
+        c.txt("A refusal is not a successful recovery.",35,397,25,QUIET,BODY)
+        return c.finish()
     stage = 0 if t < 2.8 else 1 if t < 5.0 else 2
     revision = 2 + int(t >= 5.75) + int(t >= 6.88)
     issued = revision-1
@@ -193,4 +204,4 @@ def frame(t):
 
 
 if __name__ == "__main__":
-    export(frame, 9.3, (2.25, 4.1, 8.4))
+    export(frame, 12.3, (2.25, 4.1, 8.4, 10.7))
