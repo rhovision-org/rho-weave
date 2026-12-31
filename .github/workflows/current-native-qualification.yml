@@ -1,0 +1,132 @@
+name: Exact current native qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/current-native-qualification.yml'
+      - 'tools/demo_recovery.py'
+      - 'tests/test_native_pin.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  current-pinned-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      WEAVE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+      FORGE_COMMIT: ea73db90c1861029c3e66c69c90c7fb7410b02c9
+      FOUNDRY_COMMIT: 224a1ac9b154e49ddea8605f4258df00696e1eae
+      OBSERVER_COMMIT: 5950599e4fa15a37910c647760e932529dce0488
+      RHOLO_COMMIT: 54bcb4c041f63dd7fbd5042de56acbf610bf3f8d
+      RHOLO_RUN: '52948810041'
+      RHOLO_ARTIFACT: '18322534076'
+      RHOLO_ZIP_SHA256: e1331be6bdf55d445f8edcd244b11ba973da40b071751b05a334c65a648c19e4
+      RHOLO_BINARY_SHA256: 7c11b0bc8115936120c70489d4bfc0d4f319d0c776ed5e4616335a42016e848c
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.WEAVE_COMMIT }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: rhovision-org/rho-forge
+          ref: ${{ env.FORGE_COMMIT }}
+          path: .integration/forge
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: rhovision-org/rho-foundry
+          ref: ${{ env.FOUNDRY_COMMIT }}
+          path: .integration/foundry
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: rhovision-org/rho-observer
+          ref: ${{ env.OBSERVER_COMMIT }}
+          path: .integration/observer
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify exact source pins and override refusal controls
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$WEAVE_COMMIT"
+          test "$(git -C .integration/forge rev-parse HEAD)" = "$FORGE_COMMIT"
+          test "$(git -C .integration/foundry rev-parse HEAD)" = "$FOUNDRY_COMMIT"
+          test "$(git -C .integration/observer rev-parse HEAD)" = "$OBSERVER_COMMIT"
+          python -m unittest discover -s tests -p test_native_pin.py -v
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .integration/observer
+      - name: Build current source-pinned Observer
+        run: cargo build --locked --manifest-path .integration/observer/Cargo.toml
+      - name: Verify current Rholo artifact provenance and bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p .integration/current-rholo
+          gh api "repos/rhovision-org/rholo/actions/runs/$RHOLO_RUN" > .integration/run-metadata.json
+          jq -e --arg run "$RHOLO_RUN" --arg sha "$RHOLO_COMMIT" '
+            (.id|tostring)==$run and .head_sha==$sha and .head_branch=="dev"
+            and .status=="completed" and .conclusion=="success"
+          ' .integration/run-metadata.json
+          gh api "repos/rhovision-org/rholo/actions/artifacts/$RHOLO_ARTIFACT" > .integration/artifact-metadata.json
+          jq -e --arg run "$RHOLO_RUN" --arg sha "$RHOLO_COMMIT" --arg id "$RHOLO_ARTIFACT" --arg digest "sha256:$RHOLO_ZIP_SHA256" '
+            (.id|tostring)==$id and (.workflow_run.id|tostring)==$run
+            and .workflow_run.head_sha==$sha and .workflow_run.head_branch=="dev"
+            and .digest==$digest and .expired==false
+            and .name=="rnode-x86_64-unknown-linux-musl"
+          ' .integration/artifact-metadata.json
+          gh api "repos/rhovision-org/rholo/actions/artifacts/$RHOLO_ARTIFACT/zip" > .integration/current-rholo.zip
+          printf '%s  %s\n' "$RHOLO_ZIP_SHA256" .integration/current-rholo.zip | sha256sum -c
+          python - <<'PY'
+          from zipfile import ZipFile
+          with ZipFile(".integration/current-rholo.zip") as archive:
+              if sorted(archive.namelist()) != ["rnode", "rnode.sha256"]:
+                  raise ValueError("unexpected runtime archive members")
+              archive.extractall(".integration/current-rholo")
+          PY
+          test "$(awk 'NR==1{print $1}' .integration/current-rholo/rnode.sha256)" = "$RHOLO_BINARY_SHA256"
+          printf '%s  %s\n' "$RHOLO_BINARY_SHA256" .integration/current-rholo/rnode | sha256sum -c
+          chmod 700 .integration/current-rholo/rnode
+          jq -n --arg weave "$(git rev-parse HEAD)" --arg forge "$FORGE_COMMIT" --arg foundry "$FOUNDRY_COMMIT" \
+            --arg observer "$OBSERVER_COMMIT" --arg observer_binary "$(sha256sum .integration/observer/target/debug/rchain-observer | cut -d' ' -f1)" \
+            --arg rholo "$RHOLO_COMMIT" --arg run "$RHOLO_RUN" --arg artifact "$RHOLO_ARTIFACT" \
+            --arg zip "$RHOLO_ZIP_SHA256" --arg binary "$RHOLO_BINARY_SHA256" \
+            '{weave:$weave,forge:$forge,foundry:$foundry,observer:$observer,observer_binary_sha256:$observer_binary,
+              rholo:$rholo,rholo_run:$run,rholo_artifact:$artifact,zip_sha256:$zip,binary_sha256:$binary}' \
+            > qualification-provenance.json
+      - name: Execute unchanged native scenarios in a loopback-only network namespace
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- bash -c '
+            set -euo pipefail
+            ip link set lo up
+            uid="$1"; gid="$2"; python="$3"; home="$4"; commit="$5"; digest="$6"; shift 6
+            exec setpriv --reuid="$uid" --regid="$gid" --clear-groups env -i \
+              PATH=/usr/local/bin:/usr/bin:/bin HOME="$home" PYTHONPATH=. \
+              "$python" tools/demo_recovery.py "$@" --rholo-commit "$commit" --rholo-sha256 "$digest"
+          ' bash "$(id -u)" "$(id -g)" "$(command -v python)" "$RUNNER_TEMP" "$RHOLO_COMMIT" "$RHOLO_BINARY_SHA256" \
+            --forge .integration/forge --foundry .integration/foundry \
+            --observer .integration/observer/target/debug/rchain-observer \
+            --rholo .integration/current-rholo/rnode --out qualification-native.json 2>&1 | tee qualification-native.log
+          jq -e --arg sha "$RHOLO_COMMIT" --arg digest "$RHOLO_BINARY_SHA256" '
+            .binary_commit==$sha and .binary_sha256==$digest and .passed==true
+            and .runtime_version==("rnode 0.1.0 ("+$sha+")")
+            and .fixture_count==5 and .peer_count==0 and (.fixtures|all(.passed==true))
+            and ([.fixtures[].fixture]|sort)==["forge:cold","forge:reply-lost-after-first-issue","forge:wrong-capability","foundry:issue-three","observer:checkpoint-without-finality"]
+            and .block_height_before==.block_height_after
+          ' qualification-native.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exact-current-native-qualification
+          path: |
+            qualification-provenance.json
+            qualification-native.json
+            qualification-native.log
+          if-no-files-found: warn
