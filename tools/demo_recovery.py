@@ -5,6 +5,7 @@ from contextlib import ExitStack, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import re
 import socket
 import subprocess
 import sys
@@ -22,6 +23,16 @@ from rhoweave.machine import compile_recovery
 ROOT = Path(__file__).resolve().parents[1]
 RHOLO_COMMIT = "e63b7e5a8ccfcc25ff64860ac989d95a748eaaca"
 RHOLO_SHA = "232d12bd5d3fadc8371c26ec6a888ea48a4062b1187bb63c35b9d19423f28ead"
+
+
+def runtime_pin(commit, sha256):
+    if commit is None and sha256 is None:
+        return RHOLO_COMMIT, RHOLO_SHA
+    if (commit is None or sha256 is None or
+            not re.fullmatch(r"[0-9a-f]{40}", commit) or
+            not re.fullmatch(r"[0-9a-f]{64}", sha256)):
+        raise ValueError("provide both exact --rholo-commit and --rholo-sha256")
+    return commit, sha256
 
 
 @contextmanager
@@ -206,8 +217,14 @@ def main():
     parser.add_argument("--foundry", type=Path)
     parser.add_argument("--observer", type=Path, help="optional binary for the missing-finality boundary check")
     parser.add_argument("--rholo", type=Path, required=True)
+    parser.add_argument("--rholo-commit", help="alternate exact runtime revision")
+    parser.add_argument("--rholo-sha256", help="alternate exact runtime binary digest")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    try:
+        commit, sha256 = runtime_pin(args.rholo_commit, args.rholo_sha256)
+    except ValueError as error:
+        parser.error(str(error))
     forge = args.forge.resolve()
     sys.path[:0] = [str(forge), str(forge / "tools")]
     from isolated_rholo import run
@@ -239,7 +256,7 @@ def main():
             rows.append(check_observer_boundary(args.observer.resolve(), request, network, shard))
         return rows
 
-    report = run(args.rholo.resolve(), RHOLO_SHA, RHOLO_COMMIT, 1, probe)
+    report = run(args.rholo.resolve(), sha256, commit, 1, probe)
     report["observer_topology"] = "two local routes to one isolated node" if args.observer else None
     args.out.write_text(json.dumps(report, indent=2) + "\n")
     print("PASS", len(cases), "native recovery scenarios",
