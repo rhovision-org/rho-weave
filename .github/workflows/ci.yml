@@ -42,24 +42,28 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: rhovision-org/rho-forge
-          ref: 7b06bd2d0d46933627e533e22d605ccf2b839397
+          ref: 33298b135c78a7ccd8e4234a10c754e8c476f34b
           path: .integration/forge
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: rhovision-org/rho-foundry
-          ref: ed61d48b239e3f30320cfc1490a85f525220bbf3
+          ref: 5b9c68afe7cb552fb5170a468dc8bed34872e766
           path: .integration/foundry
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: rhovision-org/rho-observer
-          ref: 6f90588d87e143f104acc47746bee1ac7a63d4ea
+          ref: 6f30b3c91aa9be80c52a5d83583e8b2047a805ff
           path: .integration/observer
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Generate and check the static recovery lab
+        run: |
+          python -B tools/build_site.py --forge .integration/forge --forge-ref 33298b135c78a7ccd8e4234a10c754e8c476f34b --out .integration/weave-site
+          node site-src/test.mjs .integration/weave-site
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:

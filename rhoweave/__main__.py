@@ -4,10 +4,15 @@ from .engine import Model,ModelError,LimitError,Session,prepare_policy
 
 MAX_ARTIFACT=64_000_000
 
-def load(p,limit=4_000_000):
-    with open(p,'rb') as f: data=f.read(limit+1)
-    if len(data)>limit: raise LimitError('input exceeds byte budget')
-    return parse_json(data)
+def read_limited_bytes(p, limit=4_000_000):
+    with open(p, 'rb') as f:
+        data = f.read(limit + 1)
+    if len(data) > limit:
+        raise LimitError("input exceeds byte budget")
+    return data
+
+def load(p, limit=4_000_000):
+    return parse_json(read_limited_bytes(p, limit))
 
 def parse_json(data):
     def unique(pairs):

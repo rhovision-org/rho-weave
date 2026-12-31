@@ -27,16 +27,17 @@ The certificate checker recomputes graph coverage, the rank recurrence, allowed 
 | Transitions | 20,000 |
 | Beliefs | 10,000 |
 | Distinct action/observation graph arcs | 2,000,000 |
+| Concrete transition visits during graph expansion | 2,000,000 |
 | Model and trace files | 4 MB |
 | Certificate input and artifact output | 64 MB |
 
-The CLI --limit option sets the belief budget from 1 to 10,000. Search can still consume substantial memory or time. Use external process limits and disposable directories for untrusted inputs. Budget exhaustion is UNKNOWN, not NO_POLICY.
+The CLI --limit option sets the belief budget from 1 to 10,000. Concrete visits are charged before observation merging; many concrete targets cannot evade the bound by sharing an observation. Search can still consume substantial memory or time. Use external process limits and disposable directories for untrusted inputs. Budget exhaustion is UNKNOWN, not NO_POLICY.
 
 The CLI rejects duplicate keys, invalid JSON constants and output paths that alias input paths. Each output is written by atomic replacement; multiple output files are not one transactional publication.
 
 ## Runtime integration
 
-Use a policy produced from a reviewed model. The Python monitor checks the certificate and snapshots supplied inputs. The JavaScript monitor verifies table structure, model hash and descending ranks. PolicySession.fromVerifiedBytes additionally checks an artifact SHA-256 supplied through an independently trusted channel using Web Crypto.
+Use a policy produced from a reviewed model. The Python parser freezes its operational model graph and the monitor snapshots the certificate. Use Model.parse to establish the model digest; do not fabricate model objects. The JavaScript monitor verifies table structure, model hash and descending ranks. PolicySession.fromVerifiedBytes additionally checks an artifact SHA-256 supplied through an independently trusted channel using Web Crypto. It snapshots a Uint8Array (including Node Buffer) or ArrayBuffer before asynchronous digesting, and parses those same authenticated bytes. The limit is 64 MB.
 
 The application must authenticate observations, serialize side effects, enforce policy admission before execution and model all relevant external interference. The monitor does not execute actions, verify remote state proofs, guarantee deadlines or grant on-chain authority.
 

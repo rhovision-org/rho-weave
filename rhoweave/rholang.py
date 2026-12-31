@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 import re
 import sys
-from .__main__ import atomic_json
+from .__main__ import atomic_json, read_limited_bytes
 from .engine import Model, ModelError, LimitError, synthesize, verify, MAX_STATES, MAX_EDGES
 
 TOKEN = re.compile(r'\s+|//[^\n]*|@"[A-Za-z_][A-Za-z0-9_]*"|[A-Za-z_][A-Za-z0-9_]*|<-|[!(){},|;]')
@@ -19,7 +19,9 @@ MAX_REDUCTIONS = 100000
 
 class Parser:
     def __init__(self, source, inputs, outputs):
-        if len(source) > 65536:
+        if not isinstance(source, str):
+            raise ModelError("source must be UTF-8 text")
+        if len(source.encode("utf-8")) > 65536:
             raise LimitError("source too large")
         self.tokens = []
         pos = 0
@@ -211,13 +213,13 @@ def main():
     a = p.parse_args()
     try:
         if Path(a.source).resolve()==Path(a.output).resolve(): raise ModelError("output aliases source")
-        with open(a.source,"r",encoding="utf-8") as f:
-            budgets={n:1 for n in a.input}
-            for item in a.budget:
-                n,sep,count=item.partition("=")
-                if not sep or n not in budgets: raise ModelError("invalid input budget")
-                budgets[n]=int(count)
-            raw = compile_source(f.read(65537),a.input,a.goal,a.forbid,budgets)
+        source = read_limited_bytes(a.source, 65536).decode("utf-8")
+        budgets={n:1 for n in a.input}
+        for item in a.budget:
+            n,sep,count=item.partition("=")
+            if not sep or n not in budgets: raise ModelError("invalid input budget")
+            budgets[n]=int(count)
+        raw = compile_source(source,a.input,a.goal,a.forbid,budgets)
         model = Model.parse(raw); cert = synthesize(model); verify(model,cert)
         atomic_json(a.output,raw,limit=4_000_000)
         print(json.dumps({"status":cert["status"],"states":len(raw["states"]),"transitions":len(raw["transitions"])}))

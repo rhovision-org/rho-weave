@@ -23,7 +23,11 @@ export class PolicySession {
   // The expected artifact digest must come from an independently trusted channel.
   static async fromVerifiedBytes(bytes, observation, modelHash, artifactHash) {
     if(!globalThis.crypto?.subtle||typeof artifactHash!=='string'||!(/^[a-f0-9]{64}$/).test(artifactHash)) throw Error('artifact verification unavailable');
-    const copy=new Uint8Array(bytes);
+    // Uint8Array(ArrayBuffer) aliases caller storage. Snapshot before the
+    // asynchronous digest so the parsed bytes are exactly those authenticated.
+    if(!(bytes instanceof Uint8Array)&&!(bytes instanceof ArrayBuffer)) throw Error('invalid policy bytes');
+    if(bytes.byteLength===0||bytes.byteLength>64_000_000) throw Error('invalid policy byte length');
+    const copy=bytes instanceof Uint8Array?new Uint8Array(bytes):new Uint8Array(bytes).slice();
     const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',copy)),x=>x.toString(16).padStart(2,'0')).join('');
     if(digest!==artifactHash) throw Error('policy artifact digest mismatch');
     return new PolicySession(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(copy)),observation,modelHash);

@@ -14,7 +14,7 @@ python3 -m rhoweave.machine ../venues/manifest.json examples/venue-recovery.json
 python3 -m rhoweave recovery/model.json --verify recovery/certificate.json
 ```
 
-The output contains the inferred `model.json`, a checked certificate, the portable policy and `recovery.rho`. The binding records the SHA-256 of the actor manifest and generated controller. Use a reviewed manifest from the exact actor you intend to call.
+The output contains the inferred `model.json`, a checked certificate, the portable policy and `recovery.rho`. The binding records exact SHA-256 digests of the actor manifest, objective, serialized model, certificate, portable policy and generated controller (the last two are absent for NO_POLICY). The model digest separately identifies the canonical finite model. Differently formatted inputs can yield the same model but distinct input digests. Use a reviewed manifest from the exact actor you intend to call; a byte digest does not authenticate upstream actor code or the authority of a runtime capability.
 
 ## Run it on Rholo
 

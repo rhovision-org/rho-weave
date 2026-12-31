@@ -1,6 +1,6 @@
 import unittest
 from rhoweave.rholang import compile_source
-from rhoweave.engine import Model, ModelError, synthesize, verify, Session
+from rhoweave.engine import Model, ModelError, LimitError, synthesize, verify, Session
 
 def run(src, inputs, goals, forbidden):
     m = Model.parse(compile_source(src, inputs, goals, forbidden))
@@ -8,6 +8,16 @@ def run(src, inputs, goals, forbidden):
     return m,c
 
 class RholangTests(unittest.TestCase):
+    def test_utf8_byte_limit_not_character_count(self):
+        tail='\n@"ok"!(Nil)'
+        accepted='//'+'é'*((65536-len(('//'+tail).encode()))//2)+tail
+        self.assertLessEqual(len(accepted.encode()),65536)
+        self.assertEqual(synthesize(Model.parse(compile_source(accepted,[],['ok'],[])))['status'],'WIN')
+        oversized='//'+'😀'*22000+tail
+        self.assertLess(len(oversized),65536)
+        self.assertGreater(len(oversized.encode()),65536)
+        with self.assertRaisesRegex(LimitError,'source too large'):
+            compile_source(oversized,[],['ok'],[])
     def test_pin_read(self):
         with open("examples/coherent-read.rho") as f:
             m,c=run(f.read(),["pin","read","unsafe_read"],["coherent"],["mixed"])

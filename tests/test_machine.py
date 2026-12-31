@@ -1,10 +1,15 @@
 from copy import deepcopy
-import unittest
+import hashlib, json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from contextlib import redirect_stdout
+from io import StringIO
+import unittest
 
 from rhoweave import engine
 from rhoweave.anchor import anchored_read
-from rhoweave.machine import compile_recovery
+from rhoweave.machine import compile_recovery, main
 
 
 FORGE = {
@@ -78,6 +83,35 @@ class MachineCompiler(unittest.TestCase):
         self.assertIn('writecap!("inspect", 0, *initial)', source)
         self.assertNotIn("viewcap", source)
 
+    def test_malformed_manifest_raises_typed_error(self):
+        for bad in ({}, {"schema":"rho-forge/partitioned-v1","roles":["clerk"]},
+                    {"schema":1,"roles":["clerk"],"resources":["r"],"states":[[1]],"rules":[{}]}):
+            with self.subTest(bad=bad), self.assertRaises(engine.ModelError):
+                compile_recovery(bad, OBJECTIVE, lane="free" if bad.get("schema") != 1 else None)
+        bad=deepcopy(FORGE);del bad["lanes"]["free"]["actions"]["clerk"]
+        with self.assertRaisesRegex(engine.ModelError, "missing selected Forge role"):
+            compile_recovery(bad, OBJECTIVE, "free")
+    def test_bundle_binds_exact_inputs_and_all_output_files(self):
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp);machine=root/"machine.json";objective=root/"objective.json"
+            machine.write_text(json.dumps(FORGE));objective.write_text(json.dumps(OBJECTIVE))
+            def run(name):
+                dest=root/name
+                with redirect_stdout(StringIO()):
+                    self.assertEqual(main([str(machine),str(objective),"--lane","free","--out",str(dest)]),0)
+                binding=json.loads((dest/"binding.json").read_text())
+                self.assertEqual(binding["schema"],"rho-weave/recovery-bundle/v1")
+                self.assertEqual(binding["machine_sha256"],hashlib.sha256(machine.read_bytes()).hexdigest())
+                self.assertEqual(binding["objective_sha256"],hashlib.sha256(objective.read_bytes()).hexdigest())
+                for key, filename in (("model_file_sha256","model.json"),("certificate_sha256","certificate.json"),
+                                      ("policy_sha256","policy.json"),("controller_sha256","recovery.rho")):
+                    self.assertEqual(binding[key],hashlib.sha256((dest/filename).read_bytes()).hexdigest())
+                return binding
+            first=run("one")
+            objective.write_text(json.dumps(OBJECTIVE,indent=2))
+            second=run("two")
+            self.assertEqual(first["model_sha256"],second["model_sha256"])
+            self.assertNotEqual(first["objective_sha256"],second["objective_sha256"])
     def test_prepare_reuses_one_graph_and_matches_independent_export(self):
         raw, cert, table, _ = compile_recovery(FORGE, OBJECTIVE, lane="free")
         model = engine.Model.parse(raw)

@@ -3,6 +3,7 @@ from collections import defaultdict, deque
 from dataclasses import dataclass
 import hashlib, json
 from copy import deepcopy
+from types import MappingProxyType
 
 class ModelError(ValueError): pass
 class LimitError(ModelError): pass
@@ -12,6 +13,7 @@ MAX_EDGES=20000
 MAX_ACTIONS=256
 MAX_BELIEFS=10000
 MAX_WORK=2_000_000
+MAX_EXPANSIONS=2_000_000
 
 @dataclass(frozen=True)
 class Model:
@@ -19,6 +21,22 @@ class Model:
     edges: dict
     initial: tuple
     digest: str
+
+    def __post_init__(self):
+        # Parsed digest and operational graph must remain coupled. The old
+        # frozen dataclass only prevented rebinding fields, not nested edits.
+        object.__setattr__(self, "states", MappingProxyType({
+            key: MappingProxyType(dict(value)) for key, value in self.states.items()
+        }))
+        object.__setattr__(self, "edges", MappingProxyType({
+            key: MappingProxyType({a: tuple(ds) for a, ds in value.items()})
+            for key, value in self.edges.items()
+        }))
+        object.__setattr__(self, "initial", tuple(self.initial))
+
+    def __deepcopy__(self, memo):
+        # Every reachable value is immutable for parsed models.
+        return self
 
     @classmethod
     def parse(cls, raw):
@@ -47,20 +65,35 @@ class Model:
         for s in sorted(set(states)): groups[self.states[s]['observation']].append(s)
         return {o:tuple(v) for o,v in sorted(groups.items())}
 
-    def outcomes(self, belief):
+    def outcomes(self, belief, *, charge=None):
         # Only actions executable in every possible concrete state are admissible.
         common=set(self.edges.get(belief[0],{}))
         for s in belief[1:]: common.intersection_update(self.edges.get(s,{}))
-        return {a:self.partition(d for s in belief for d in self.edges[s][a]) for a in sorted(common)}
+        result = {}
+        for a in sorted(common):
+            if charge is not None:
+                # Count concrete target visits before partitioning; collapsing
+                # many targets into one observation must not hide the work.
+                charge(sum(len(self.edges[s][a]) for s in belief))
+            result[a] = self.partition(d for s in belief for d in self.edges[s][a])
+        return result
 
     def safe(self,b): return all(self.states[s]['safe'] for s in b)
     def goal(self,b): return all(self.states[s]['goal'] for s in b)
 
 def graph(m,limit=MAX_BELIEFS):
+    if type(limit) is not int or not 1 <= limit <= MAX_BELIEFS:
+        raise ModelError("invalid belief limit")
     roots=m.partition(m.initial); q=deque(roots.values()); seen=set(q); edges={}; work=0
+    expansions=0
+    def charge(count):
+        nonlocal expansions
+        expansions += count
+        if expansions > MAX_EXPANSIONS:
+            raise LimitError("concrete transition expansion budget exceeded")
     if len(seen)>limit: raise LimitError('belief budget exceeded')
     while q:
-        b=q.popleft(); edges[b]=m.outcomes(b) if m.safe(b) and not m.goal(b) else {}
+        b=q.popleft(); edges[b]=m.outcomes(b, charge=charge) if m.safe(b) and not m.goal(b) else {}
         for outs in edges[b].values():
             for d in outs.values():
                 work+=1
